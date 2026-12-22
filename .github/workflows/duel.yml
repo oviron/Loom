@@ -1,0 +1,54 @@
+name: desktop duel
+on: [push]
+permissions: { contents: read }
+jobs:
+  duel:
+    runs-on: ${{ matrix.os }}
+    strategy: { matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] }, fail-fast: false }
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - id: refs
+        run: cat ci/refs >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { ref: '${{ steps.refs.outputs.head }}', path: head, fetch-depth: 1 }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ steps.refs.outputs.base }}', path: base, repository: TelegramMessenger/Loom }
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: |
+          sudo apt-get install -y imagemagick libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
+          curl -fsSL --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@v3
+        with: { swift-version: '6.2.3' }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            head/Devkit/gpui/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: duel-${{ matrix.os }}-${{ hashFiles('head/Devkit/gpui/Cargo.lock', 'head/Devkit/gpui/src/**') }}
+      - name: Build
+        run: |
+          python3 ci/still.py head; python3 ci/still.py base
+          export SWIFTPM_ENABLE_PLUGINS=0
+          (cd head/Devkit/desktop && ./package.sh)
+          export LOOM_HOST_LIBRARY=$PWD/head/Devkit/gpui/target/release
+          (cd base/Devkit/desktop && swift build -c release --static-swift-stdlib)
+          mkdir -p apps && cp -R head/Devkit/desktop/dist/LoomDesktop apps/head && cp -R apps/head apps/base
+          cp base/Devkit/desktop/.build/release/LoomDesktop apps/base/
+      - name: Pictures
+        run: |
+          mkdir -p out/shots
+          for b in $(cat ci/benches); do for n in 1 40 240; do
+            for side in base head; do timeout 300 apps/$side/LoomDesktop --bench $b --frames $n --json /tmp/x.json --shot out/shots/$b-$n-$side.png > out/shots/$b-$n-$side.log 2>&1 || echo "$b $n $side failed"; done
+            echo "$b $n $(compare -metric AE out/shots/$b-$n-base.png out/shots/$b-$n-head.png out/shots/$b-$n-diff.png 2>&1)" | tee -a out/pictures.txt
+          done; done
+      - name: Measure
+        run: |
+          for b in $(cat ci/benches); do for side in base head head base base head; do
+            timeout 300 xvfb-run -a -s '-screen 0 1600x1200x24' apps/$side/LoomDesktop --bench $b --json out/$b.$side.$RANDOM.json > /dev/null 2>&1 || echo "$b $side failed"
+          done; done
+          python3 ci/table.py out | tee out/table.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'duel-${{ matrix.os }}', path: out }
