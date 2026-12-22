@@ -302,6 +302,13 @@ extension Codegen {
         }
     }
 
+    private func keepsField(_ field: LoomType?, replacedBy type: LoomType) -> Bool {
+        guard let field = field?.unwrapped else { return false }
+        guard case let .named(name) = field, case let .named(newName) = type.unwrapped,
+              Self.scalarElementTypes.isSuperset(of: [name, newName]) else { return true }
+        return compatible(type.unwrapped, with: field)
+    }
+
     func typeOf(_ expression: ExprAST, _ scope: Scope, depth: Int = 0) -> LoomType {
         guard depth < 64 else { return .unknown }
         func infer(_ expression: ExprAST) -> LoomType { typeOf(expression, scope, depth: depth + 1) }
@@ -364,7 +371,18 @@ extension Codegen {
             if pureDeclaration(symbol) != nil { return .unknown }
             switch name {
             case "mergeRecord":
-                return arguments.first.map(infer) ?? .named("record")
+                let base = arguments.first.map(infer) ?? .named("record")
+                guard case let .record(fields)? = declaration(base) else { return base }
+                let keepsShape = arguments.dropFirst().allSatisfy { patch in
+                    switch patch {
+                    case .literal(.null): return true
+                    case let .record(values): return values.allSatisfy { keepsField(fields[$0.0], replacedBy: infer($0.1)) }
+                    default:
+                        guard case let .record(patchFields)? = declaration(infer(patch)) else { return false }
+                        return patchFields.allSatisfy { keepsField(fields[$0.key], replacedBy: $0.value) }
+                    }
+                }
+                return keepsShape ? base : .unknown
             case "jsonDecode":
                 if arguments.count == 2, let name = jsonDecodeTypeName(arguments[1], scope: scope) { return .optional(.named(name)) }
                 return .unknown

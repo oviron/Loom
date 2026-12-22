@@ -620,6 +620,29 @@ final class LanguageFeaturesTests: XCTestCase {
         XCTAssertEqual(text(LoomRuntime(document: document)), ["From state"])
     }
 
+    func testSpreadOfATypedRecordKeepsAddedFields() throws {
+        let header = """
+        type Item { title: string }
+        type Status { done: bool }
+        state item: Item = ["title": "Hello"]
+        state status: Status = ["done": true]
+
+        """
+        for spread in [#"[...item, "done": true]"#, "[...item, ...status]", "[...item, ...patch]"] {
+            let document = try compile(header + "VStack { let patch = [\"done\": true] let row = \(spread) " + #"Text("\(row.title) \(row.done)") }"#)
+            XCTAssertEqual(text(LoomRuntime(document: document)), ["Hello true"], spread)
+        }
+        for spread in [#"[...item, "title": 42]"#, "[...item, ...count]"] {
+            let document = try compile(header + "type Count { title: int }\nstate count: Count = [\"title\": 42]\nVStack { let row = \(spread) let title: int = row.title Text(\"\\(title)\") }")
+            XCTAssertEqual(text(LoomRuntime(document: document)), ["42"], spread)
+        }
+        for spread in [#"[...item, "title": "New"]"#, "[...item, ...item]", "[...item, ...null]"] {
+            XCTAssertThrowsError(try compile(header + "VStack { let row = \(spread) Text(row.typo) }"), spread) { error in
+                XCTAssertTrue(String(describing: error).contains("unknown field typo on Item"), String(describing: error))
+            }
+        }
+    }
+
     func testTypeAndModuleCompletion() {
         func labels(_ text: String, data: LoomCompletionData = .init()) -> [String] {
             let source = text as NSString
