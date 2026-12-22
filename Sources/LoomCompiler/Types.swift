@@ -204,6 +204,11 @@ extension Codegen {
             default: break
             }
         }
+        if case .dictionary = expected.unwrapped, case let .call("mergeRecord", arguments, _) = expression,
+           pureDeclaration(modules?.symbol("mergeRecord", module: scope.module) ?? "mergeRecord") == nil {
+            for argument in arguments { try requireSpread(argument, expected.unwrapped, scope: scope, loc: loc, depth: depth + 1) }
+            return
+        }
         switch (expected, expression) {
         case (.optional, .literal(.null)): return
         case (.optional, let .ternary(_, yes, no)):
@@ -283,6 +288,27 @@ extension Codegen {
         }
         let actual = typeOf(expression, scope)
         guard compatible(actual, with: expected) else { throw error("expected \(expected), got \(actual)", loc) }
+    }
+
+    private func requireSpread(_ part: ExprAST, _ dictionary: LoomType, scope: Scope, loc: Location?, depth: Int) throws {
+        guard depth < 128 else { throw error("typed expression is too deeply nested", loc) }
+        switch part {
+        case .record, .call("mergeRecord", _, _):
+            try requireType(part, dictionary, scope: scope, loc: loc, depth: depth + 1)
+        case let .ternary(_, yes, no):
+            try requireSpread(yes, dictionary, scope: scope, loc: loc, depth: depth + 1)
+            try requireSpread(no, dictionary, scope: scope, loc: loc, depth: depth + 1)
+        default:
+            let type = typeOf(part, scope)
+            if case let .dictionary(key, value) = dictionary {
+                func fits(_ member: LoomType) -> Bool { compatible(member, with: value) || compatible(member, with: value.unwrapped) }
+                if case let .dictionary(partKey, partValue) = type.unwrapped, compatible(partKey, with: key), fits(partValue) { return }
+                if case let .record(fields)? = declaration(type), compatible(.named("string"), with: key), fields.values.allSatisfy(fits) { return }
+            }
+            guard type == .null || type.unwrapped == .named("record") || compatible(type.unwrapped, with: dictionary) else {
+                throw error("expected \(dictionary), got \(type)", loc)
+            }
+        }
     }
 
     static func projects(_ expression: ExprAST) -> Bool {
