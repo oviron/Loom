@@ -5,14 +5,13 @@ jobs:
   build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    strategy: { matrix: { side: [base, head] } }
     steps:
       - uses: actions/checkout@v4
       - id: refs
         run: cat ci/refs >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        with: { ref: '${{ steps.refs.outputs.head }}', path: head, fetch-depth: 1 }
-      - uses: actions/checkout@v4
-        with: { ref: '${{ steps.refs.outputs.base }}', path: base, repository: TelegramMessenger/Loom }
+        with: { ref: '${{ steps.refs.outputs[matrix.side] }}', path: '${{ matrix.side }}', repository: "${{ matrix.side == 'base' && 'TelegramMessenger/Loom' || github.repository }}" }
       - uses: ./.github/actions/setup-ffmpeg
       - run: |
           sudo apt-get install -y imagemagick libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
@@ -22,22 +21,19 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            head/Devkit/gpui/target
+            ${{ matrix.side }}/Devkit/gpui/target
             ~/.cargo/registry
             ~/.cargo/git
-          key: duel-arm-${{ hashFiles('head/Devkit/gpui/Cargo.lock', 'head/Devkit/gpui/src/**') }}
+          key: duel2-arm-${{ matrix.side }}-${{ hashFiles('*/Devkit/gpui/Cargo.lock', '*/Devkit/gpui/src/**') }}
       - name: Build
         run: |
-          python3 ci/still.py head; python3 ci/still.py base
+          python3 ci/still.py ${{ matrix.side }}
           export SWIFTPM_ENABLE_PLUGINS=0
-          (cd head/Devkit/desktop && ./package.sh)
-          export LOOM_HOST_LIBRARY=$PWD/head/Devkit/gpui/target/release
-          (cd base/Devkit/desktop && swift build -c release --static-swift-stdlib)
-          mkdir -p apps && cp -R head/Devkit/desktop/dist/LoomDesktop apps/head && cp -R apps/head apps/base
-          cp base/Devkit/desktop/.build/release/LoomDesktop apps/base/
-          tar -czf apps.tar.gz apps
+          (cd ${{ matrix.side }}/Devkit/desktop && ./package.sh)
+          mkdir -p apps && cp -R ${{ matrix.side }}/Devkit/desktop/dist/LoomDesktop apps/${{ matrix.side }}
+          tar -czf apps-${{ matrix.side }}.tar.gz apps
       - uses: actions/upload-artifact@v4
-        with: { name: apps, path: apps.tar.gz }
+        with: { name: 'apps-${{ matrix.side }}', path: 'apps-${{ matrix.side }}.tar.gz' }
   duel:
     needs: build
     runs-on: ubuntu-24.04-arm
@@ -46,9 +42,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: apps }
+        with: { pattern: 'apps-*', merge-multiple: true }
       - run: |
-          tar -xzf apps.tar.gz
+          tar -xzf apps-base.tar.gz; tar -xzf apps-head.tar.gz
           sudo apt-get update
           sudo apt-get install -y imagemagick libfontconfig1 libwayland-client0 libx11-xcb1 libxcb-randr0 libxcb-xfixes0 libxkbcommon0 libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
           ls Benchmarks/LoomLayoutBench/Scenes/Scenarios | sed 's/.loom//' | grep -v '^kit$' | awk 'NR % 12 == ${{ matrix.shard }}' > ci/benches
