@@ -44,7 +44,7 @@ extension P2World {
                 if hit.normal.y > -0.5 { continue }
                 if hit.fraction == 0 {
                     let bounds = shapeAABB(s, sims[sh.body].transform)
-                    guard d.y > 0, dot(d, hit.normal) < 0, from.y + inflate.y <= bounds.lower.y,
+                    guard hit.reaches, d.y > 0, dot(d, hit.normal) < 0, from.y + inflate.y <= bounds.lower.y,
                           from.x + halfSize.x > bounds.lower.x + sh.radius, from.x - halfSize.x < bounds.upper.x - sh.radius else { continue }
                     hit.normal = V2(0, -1)
                 }

@@ -80,8 +80,10 @@ final class OneWayPlatformTests: XCTestCase {
         for motion in [V2(-0.1, 0.075), V2(0.1, 0.075)] {
             XCTAssertEqual(cast(from: V2(0.8125, 0.5), by: motion, halfSize: V2(0.25, 0.5))?.normal, V2(0, -1))
         }
-        for x: Float in [0.7001, 0.71, 41.29, 41.2999] {
-            for side: Float in [-0.1, 0, 0.1] {
+        XCTAssertNil(cast(from: V2(0.7001, 0.5976), by: V2(-0.1, 0.05)))
+        XCTAssertNil(cast(from: V2(41.2999, 0.5976), by: V2(0.1, 0.05)))
+        for (x, sides) in [(0.7001, [0, 0.1]), (0.71, [-0.1, 0, 0.1]), (41.29, [-0.1, 0, 0.1]), (41.2999, [-0.1, 0])] as [(Float, [Float])] {
+            for side in sides {
                 XCTAssertEqual(cast(from: V2(x, 0.5976), by: V2(side, 0.05))?.normal.y ?? 0, -1, accuracy: 0.001, "\(x) \(side)")
             }
         }
@@ -99,13 +101,20 @@ final class OneWayPlatformTests: XCTestCase {
         XCTAssertEqual(cast(from: 0.82, by: V2(0, 0.014))?.normal, V2(0, -1))
         XCTAssertEqual(cast(from: 3, by: V2(0.1, 0.014))?.normal, V2(0, -1))
     }
+    func testABoxRestingOnARoundedOneWayPlatformTouchesIt() {
+        let world = P2World()
+        var platform = P2ShapeDef()
+        platform.oneWay = true
+        world.addShape(world.createBody(P2BodyDef(type: .static)), .capsule(V2(1, 1.125), V2(5, 1.125), radius: 0.125), platform)
+        XCTAssertEqual(world.castBox(halfSize: halfSize, from: V2(3, 0.6), translation: V2(0, 0.1), ignore: -1, category: 1, mask: .max, oneWay: true)?.normal, V2(0, -1))
+    }
     func testABoxBesideTheTopCornerOfATiltedOneWayPlatformPasses() {
         let world = P2World()
         var platform = P2ShapeDef()
         platform.oneWay = true
         let c = cos(Float.pi / 9), s = sin(Float.pi / 9)
         world.addShape(world.createBody(P2BodyDef(type: .static)), .polygon([V2(0, 1), V2(4 * c, 1 + 4 * s), V2(4 * c - 0.2 * s, 1 + 4 * s + 0.2 * c), V2(-0.2 * s, 1 + 0.2 * c)], radius: 0), platform)
-        for (from, motion) in [(V2(-0.304, 0.599), V2(0, 0.1)), (V2(-0.302, 0.597), V2(-0.1, 0.05))] {
+        for (from, motion) in [(V2(-0.304, 0.599), V2(0, 0.1)), (V2(-0.302, 0.597), V2(-0.1, 0.05)), (V2(-0.302, 0.597), V2(-0.05, 0.05))] {
             XCTAssertNil(world.castBox(halfSize: halfSize, from: from, translation: motion, ignore: -1, category: 1, mask: .max, oneWay: true))
         }
     }

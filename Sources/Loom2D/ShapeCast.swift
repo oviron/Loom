@@ -52,12 +52,12 @@ struct P2ShapeCast {
         speedSquared = castDot(motion, motion)
     }
 
-    func hit(_ obstacle: P2Poly, at transform: P2Transform, limit: Float) -> (fraction: Float, normal: V2)? {
+    func hit(_ obstacle: P2Poly, at transform: P2Transform, limit: Float) -> (fraction: Float, normal: V2, reaches: Bool)? {
         var a = CastBoundary(obstacle.v.rotated(transform.q), obstacle.count)
         var b = reflected
         let offset = CastVector(transform.p) - origin
         let r = radius + Double(obstacle.radius)
-        var best = Double(limit)
+        var best = 1.0
         var normal = CastVector.zero
         var inside = true
         var hasEdge = false
@@ -113,12 +113,15 @@ struct P2ShapeCast {
         } while a.remaining + b.remaining > 0
         let initialReach = r + Double(p2LinearSlop)
         let touching = distanceSquared <= initialReach * initialReach
-        if touching, let closestFaceNormal { return (0, V2(closestFaceNormal)) }
         if (inside && hasEdge) || touching {
-            let n = (!inside || !hasEdge) && distanceSquared > 1e-12 ? -closest / distanceSquared.squareRoot() : -motion / speedSquared.squareRoot()
-            return (0, V2(n))
+            let separated = (!inside || !hasEdge) && distanceSquared > 1e-12
+            let distance = distanceSquared.squareRoot()
+            let faceNormal = touching ? closestFaceNormal : nil
+            let n = separated ? -closest / distance : faceNormal ?? -motion / speedSquared.squareRoot()
+            let passes = separated && distance > r && -castDot(motion, n) < distance - r
+            if !passes { return (0, V2(n), !separated || distance <= r || best < 1) }
         }
         guard Float(best) < limit else { return nil }
-        return (Float(best), V2(normal))
+        return (Float(best), V2(normal), true)
     }
 }

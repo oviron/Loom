@@ -1539,7 +1539,7 @@ public final class P2World {
         return best
     }
 
-    func castHit(_ cast: P2ShapeCast, against shape: Int32, limit: Float) -> (fraction: Float, normal: V2)? {
+    func castHit(_ cast: P2ShapeCast, against shape: Int32, limit: Float) -> (fraction: Float, normal: V2, reaches: Bool)? {
         cast.hit(polygons[Int(shape)], at: sims[shapes[shape].body].transform, limit: limit)
     }
 
